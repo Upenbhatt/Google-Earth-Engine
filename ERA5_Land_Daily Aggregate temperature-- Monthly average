@@ -1,0 +1,44 @@
+// =====================================================
+// 1. Load AOI from GEE Assets
+var aoi = ee.FeatureCollection('users/your_username/your_aoi_asset');               
+// Replace with the correct asset path
+
+// =====================================================
+// 2. Load ERA5-Land daily aggregate collection
+var dataset = ee.ImageCollection('ECMWF/ERA5_LAND/DAILY_AGGR')
+                .filterBounds(aoi)
+                .select('temperature_2m');
+
+// =====================================================
+// 3. Define years and months of interest
+var years = ee.List.sequence(2017, 2025);
+var months = [1, 4, 8, 11]; // Jan, Apr, Aug, Nov                                    ////// select months according to your need.
+
+// =====================================================
+// 4. Loop through years and months
+years.getInfo().forEach(function(y){
+  months.forEach(function(m){
+    var start = ee.Date.fromYMD(y, m, 1);
+    var end = start.advance(1, 'month').advance(-1, 'day');
+
+    // Monthly average temperature
+    var monthlyTemp = dataset.filterDate(start, end)
+                             .mean()
+                             .clip(aoi);
+
+    // =====================================================
+    // 5. Export to Google Drive
+    Export.image.toDrive({
+      image: monthlyTemp,
+      description: 'ERA5_temp_' + y + '_' + m,
+      folder: 'GEE_Temperature',      // change folder name as needed
+      fileNamePrefix: 'ERA5_temp_' + y + '_' + m,
+      region: aoi.geometry(),          // important: use geometry of the feature
+      scale: 1000,                     // ~1 km resolution
+      crs: 'EPSG:4326',
+      maxPixels: 1e13
+    });
+
+    print('✅ Scheduled export for', y, 'month', m);
+  });
+});
