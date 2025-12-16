@@ -1,0 +1,89 @@
+###########################MOD11A1.061 Terra Land Surface Temperature and Emissivity Daily Global 1km resolution##########################
+
+// =====================================================
+// 1. Load AOI from Assets
+var aoi = ee.FeatureCollection(
+  'ADD_ASSET_ID'
+);
+
+Map.centerObject(aoi, 9);
+Map.addLayer(aoi, {color: 'black'}, 'AOI');
+
+// =====================================================
+// 2. Load MODIS LST Daily (1 km)
+var lstDaily = ee.ImageCollection('MODIS/061/MOD11A1')
+  .filterBounds(aoi)
+  .filterDate('2024-01-01', '2024-12-31')
+  .select('LST_Day_1km');
+
+// =====================================================
+// 3. Convert to Celsius
+var lstC = lstDaily.map(function(img) {
+  var imgC = img
+    .multiply(0.02)
+    .subtract(273.15)
+    .clip(aoi);
+
+  return imgC.copyProperties(img, ['system:time_start']);
+});
+
+// =====================================================
+// 4. Define year and selected months
+var year = 2024;
+var months = [1, 4, 8, 11];
+
+// =====================================================
+// 5. Visualization parameters
+var vis = {
+  min: 5,
+  max: 50,
+  palette: [
+    '040274', '235cb1', '307ef3', '30c8e2',
+    '32d3ef', '3be285', '86e26f',
+    'b5e22e', 'd6e21f', 'fff705',
+    'ffb613', 'ff8b13', 'ff500d', 'ff0000'
+  ]
+};
+
+// =====================================================
+// 6. Loop: SAFE monthly aggregation
+months.forEach(function(m) {
+
+  var start = ee.Date.fromYMD(year, m, 1);
+  var end   = start.advance(1, 'month');
+
+  var monthlyCollection = lstC.filterDate(start, end);
+
+  // ✔ SAFE conditional monthly mean
+  var monthlyMean = ee.Image(
+    ee.Algorithms.If(
+      monthlyCollection.size().gt(0),
+      monthlyCollection.mean(),
+      ee.Image.constant(-9999).rename('LST_Day_1km').clip(aoi)
+    )
+  )
+  .set('year', year)
+  .set('month', m)
+  .set('system:time_start', start.millis());
+
+  // ---------------- VISUALIZE ----------------
+  Map.addLayer(
+    monthlyMean,
+    vis,
+    'MODIS LST °C ' + year + '-' + m,
+    true
+  );
+
+  // ---------------- EXPORT ----------------
+  Export.image.toDrive({
+    image: monthlyMean,
+    description: 'MODIS_LST_C_' + year + '_' + m,
+    folder: 'MODIS_LST_Monthly',
+    fileNamePrefix: 'MODIS_LST_C_' + year + '_' + m,
+    region: aoi.geometry(),
+    scale: 1000,
+    crs: 'EPSG:4326',
+    maxPixels: 1e13
+  });
+
+});
